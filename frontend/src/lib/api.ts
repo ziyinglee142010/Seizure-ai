@@ -420,9 +420,16 @@ function annotationEventsFromBackend(
 
 function parseResearchAttribution(data: unknown): ResearchAttribution | null {
   if (!data || typeof data !== "object") return null;
-  const value = data as Record<string, unknown>;
+  const outer = data as Record<string, unknown>;
+  // Stored payloads nest the attribution under research_attribution.
+  const value = (
+    outer.research_attribution && typeof outer.research_attribution === "object"
+      ? outer.research_attribution
+      : outer
+  ) as Record<string, unknown>;
+  const method = value.method;
   if (
-    value.method !== "shap-gradient" ||
+    (method !== "shap-gradient" && method !== "integrated-gradients") ||
     typeof value.window_index !== "number" ||
     typeof value.score !== "number" ||
     typeof value.threshold !== "number"
@@ -444,6 +451,9 @@ function parseResearchAttribution(data: unknown): ResearchAttribution | null {
           {
             label: channel.label,
             meanAbsoluteAttribution: channel.mean_absolute_attribution,
+            ...(typeof channel.occlusion_score_drop === "number"
+              ? { occlusionScoreDrop: channel.occlusion_score_drop }
+              : {}),
           },
         ]
       : [];
@@ -464,9 +474,13 @@ function parseResearchAttribution(data: unknown): ResearchAttribution | null {
         ]
       : [];
   });
-  if (channelScores.length !== 18 || !timeBins.length) return null;
+  // H5 SHAP explains 18 bipolar channels; SeizureTransformer 19 electrodes.
+  const expectedChannels = method === "shap-gradient" ? 18 : 19;
+  if (channelScores.length !== expectedChannels || !timeBins.length)
+    return null;
   return {
-    method: "shap-gradient",
+    method,
+    crossesModelWindowBoundary: value.crosses_model_window_boundary === true,
     windowIndex: value.window_index,
     windowStartSeconds:
       typeof value.window_start_seconds === "number"

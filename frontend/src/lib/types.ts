@@ -206,14 +206,21 @@ export interface PredictionWindow extends TimeInterval {
 }
 
 export interface ResearchAttribution {
-  method: "shap-gradient";
+  method: "shap-gradient" | "integrated-gradients";
   windowIndex: number;
   windowStartSeconds: number;
   windowEndSeconds: number;
   score: number;
   threshold: number;
   topChannels: string[];
-  channelScores: Array<{ label: string; meanAbsoluteAttribution: number }>;
+  channelScores: Array<{
+    label: string;
+    meanAbsoluteAttribution: number;
+    /** Score drop when this electrode is silenced (integrated-gradients only). */
+    occlusionScoreDrop?: number;
+  }>;
+  /** True when the explained span crosses a 60-second model window edge. */
+  crossesModelWindowBoundary?: boolean;
   timeBins: Array<{
     startSeconds: number;
     endSeconds: number;

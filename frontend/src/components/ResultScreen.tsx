@@ -17,6 +17,7 @@ import type {
 } from "@/lib/types";
 import { Icon } from "./Icon";
 import { LoadingOrb } from "./LoadingOrb";
+import { ModelContributionSummary } from "./ModelContributionSummary";
 import { RecordingNavigator } from "./RecordingNavigator";
 import { PredictionTimeline } from "./PredictionTimeline";
 import { SignalViewer, type SignalSeekRequest } from "./SignalViewer";
@@ -382,6 +383,11 @@ function ResultContent({ recordId }: { recordId: string }) {
         ? "text-amber"
         : "text-teal-dark";
 
+  const plainExplanationOrder = [...result.researchAttributions]
+    .filter((attribution) => attribution.method === "integrated-gradients")
+    .sort((left, right) => left.windowStartSeconds - right.windowStartSeconds);
+  const hasPlainExplanations = plainExplanationOrder.length > 0;
+
   return (
     <div className="page-frame">
       <div className="animate-enter-up">
@@ -696,78 +702,97 @@ function ResultContent({ recordId }: { recordId: string }) {
             aria-labelledby="model-contribution-heading"
           >
             <h2 id="model-contribution-heading" className="font-semibold">
-              Model contribution
+              {hasPlainExplanations
+                ? "Why the AI raised a flag"
+                : "Model contribution"}
             </h2>
             <p className="mt-2 text-sm text-ink-muted">
-              Attribution describes the model score. It does not localize
-              seizure origin.
+              {hasPlainExplanations
+                ? `The AI flagged ${result.researchAttributions.length === 1 ? "1 event" : `${result.researchAttributions.length} events`} for review. For each one, see where on the head and when the AI reacted, and what to check on the EEG.`
+                : "Attribution describes the model score. It does not localize seizure origin."}
             </p>
             {result.researchAttributions.length ? (
-              result.researchAttributions.map((attribution) => (
-                <div key={attribution.windowIndex} className="mt-4">
-                  <button
-                    type="button"
-                    className="text-sm underline"
-                    onClick={() =>
-                      selectEegTime(attribution.windowStartSeconds)
-                    }
-                  >
-                    Window {attribution.windowStartSeconds.toFixed(1)}–
-                    {attribution.windowEndSeconds.toFixed(1)} s
-                  </button>
-                  <ol className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-xs">
-                    {[...attribution.channelScores]
-                      .sort(
-                        (left, right) =>
-                          right.meanAbsoluteAttribution -
-                          left.meanAbsoluteAttribution,
-                      )
-                      .map((channel) => (
-                        <li key={channel.label}>
-                          {channel.label}:{" "}
-                          {channel.meanAbsoluteAttribution.toPrecision(3)}
-                        </li>
-                      ))}
-                  </ol>
-                  <div className="mt-3 flex" aria-label="Time attribution">
-                    {attribution.timeBins.map((bin) => {
-                      const magnitude = bin.channelScores.reduce(
-                        (sum, value) => sum + Math.abs(value),
-                        0,
-                      );
-                      const peak = Math.max(
-                        ...attribution.timeBins.map((item) =>
-                          item.channelScores.reduce(
-                            (sum, value) => sum + Math.abs(value),
-                            0,
+              (hasPlainExplanations
+                ? plainExplanationOrder
+                : result.researchAttributions
+              ).map((attribution) =>
+                attribution.method === "integrated-gradients" ? (
+                  <ModelContributionSummary
+                    key={attribution.windowIndex}
+                    attribution={attribution}
+                    index={plainExplanationOrder.indexOf(attribution)}
+                    total={plainExplanationOrder.length}
+                    markers={result.annotationEvents}
+                    hasLinkedVideo={linkedVideoClips.length > 0}
+                    onSelectTime={selectEegTime}
+                  />
+                ) : (
+                  <div key={attribution.windowIndex} className="mt-4">
+                    <button
+                      type="button"
+                      className="text-sm underline"
+                      onClick={() =>
+                        selectEegTime(attribution.windowStartSeconds)
+                      }
+                    >
+                      Window {attribution.windowStartSeconds.toFixed(1)}–
+                      {attribution.windowEndSeconds.toFixed(1)} s
+                    </button>
+                    <ol className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-xs">
+                      {[...attribution.channelScores]
+                        .sort(
+                          (left, right) =>
+                            right.meanAbsoluteAttribution -
+                            left.meanAbsoluteAttribution,
+                        )
+                        .map((channel) => (
+                          <li key={channel.label}>
+                            {channel.label}:{" "}
+                            {channel.meanAbsoluteAttribution.toPrecision(3)}
+                          </li>
+                        ))}
+                    </ol>
+                    <div className="mt-3 flex" aria-label="Time attribution">
+                      {attribution.timeBins.map((bin) => {
+                        const magnitude = bin.channelScores.reduce(
+                          (sum, value) => sum + Math.abs(value),
+                          0,
+                        );
+                        const peak = Math.max(
+                          ...attribution.timeBins.map((item) =>
+                            item.channelScores.reduce(
+                              (sum, value) => sum + Math.abs(value),
+                              0,
+                            ),
                           ),
-                        ),
-                        1e-12,
-                      );
-                      return (
-                        <button
-                          type="button"
-                          key={bin.startSeconds}
-                          className="h-8 flex-1 bg-teal"
-                          style={{ opacity: 0.2 + (0.8 * magnitude) / peak }}
-                          aria-label={`Model contribution at ${(attribution.windowStartSeconds + bin.startSeconds).toFixed(2)} seconds`}
-                          title={`${(attribution.windowStartSeconds + bin.startSeconds).toFixed(2)} s · ${magnitude.toPrecision(3)}`}
-                          onClick={() =>
-                            selectEegTime(
-                              attribution.windowStartSeconds + bin.startSeconds,
-                            )
-                          }
-                        />
-                      );
-                    })}
+                          1e-12,
+                        );
+                        return (
+                          <button
+                            type="button"
+                            key={bin.startSeconds}
+                            className="h-8 flex-1 bg-teal"
+                            style={{ opacity: 0.2 + (0.8 * magnitude) / peak }}
+                            aria-label={`Model contribution at ${(attribution.windowStartSeconds + bin.startSeconds).toFixed(2)} seconds`}
+                            title={`${(attribution.windowStartSeconds + bin.startSeconds).toFixed(2)} s · ${magnitude.toPrecision(3)}`}
+                            onClick={() =>
+                              selectEegTime(
+                                attribution.windowStartSeconds +
+                                  bin.startSeconds,
+                              )
+                            }
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))
+                ),
+              )
             ) : (
               <p className="mt-3 text-sm text-ink-muted">
-                Attribution unavailable. A compatible model and reviewed
-                background dataset are required; scores alone do not explain the
-                model.
+                {result.flaggedWindowCount === 0
+                  ? "The AI did not flag anything in this recording, so there is nothing to explain."
+                  : "Attribution unavailable. A compatible model and reviewed background dataset are required; scores alone do not explain the model."}
               </p>
             )}
           </section>

@@ -161,6 +161,13 @@ SHAP_OBFUSCATED_BACKGROUND_PATH = Path(
 )
 SHAP_MAX_WINDOWS = int(os.getenv("SHAP_MAX_WINDOWS", "3"))
 SHAP_TIME_BINS = int(os.getenv("SHAP_TIME_BINS", "32"))
+# Research attribution for SeizureTransformer flags (Integrated Gradients + occlusion).
+ENABLE_SEIZURE_TRANSFORMER_EXPLANATIONS = (
+    os.getenv("ENABLE_SEIZURE_TRANSFORMER_EXPLANATIONS", "false").lower() == "true"
+)
+ST_EXPLAIN_MAX_EVENTS = int(os.getenv("ST_EXPLAIN_MAX_EVENTS", "3"))
+ST_EXPLAIN_IG_STEPS = int(os.getenv("ST_EXPLAIN_IG_STEPS", "32"))
+ST_EXPLAIN_TIME_BINS = int(os.getenv("ST_EXPLAIN_TIME_BINS", "16"))
 STORAGE_KEY_ENV = "MDS01_STORAGE_KEY"
 TEMPLATE_KEY_ENV = "MDS01_TEMPLATE_KEY"
 

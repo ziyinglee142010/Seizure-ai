@@ -34,12 +34,16 @@ from backend.app.database.repository import (
 )
 from backend.app.core.config import (
     ENABLE_FULL_SIGNAL_PREVIEW,
+    ENABLE_SEIZURE_TRANSFORMER_EXPLANATIONS,
     ENABLE_SHAP_EXPLANATIONS,
     CLEANUP_INTERVAL_SECONDS,
     SHAP_METADATA_BACKGROUND_PATH,
     SHAP_OBFUSCATED_BACKGROUND_PATH,
     SHAP_MAX_WINDOWS,
     SHAP_TIME_BINS,
+    ST_EXPLAIN_IG_STEPS,
+    ST_EXPLAIN_MAX_EVENTS,
+    ST_EXPLAIN_TIME_BINS,
     SIGNAL_RETENTION_CONTEXT_SECONDS,
     STORAGE_KEY_ENV,
     TEMPLATE_KEY_ENV,
@@ -52,6 +56,7 @@ from backend.app.eeg.model_input import preprocess_edf, preprocess_eeg, window_s
 from backend.app.ml.interface import InferenceService, WindowPrediction
 from backend.app.ml.model_loader import get_inference_service
 from backend.app.ml.shap_explanation import ShapExplanationError, build_shap_explanations
+from backend.app.ml.seizure_transformer_explanation import build_seizure_transformer_explanations
 from backend.app.privacy.crypto import read_base64_key
 from backend.app.privacy.deidentify import deidentify_edf, deidentify_eeg, generate_record_id
 from backend.app.privacy.methods import SIGNAL_OBFUSCATION, methods_from_profile
@@ -779,6 +784,7 @@ def _process_record(
 
     _set_session_status(db, session, AnalysisStatus.INFERENCE, "inference")
     inference_attempt = _begin_attempt(db, session, ProcessingStage.INFERENCE, record)
+    st_attribution_by_window: dict[int, dict] = {}
     try:
         model_windows = windows
         obfuscate = SIGNAL_OBFUSCATION in methods_from_profile(session.privacy_method)
@@ -802,6 +808,23 @@ def _process_record(
             predictions = inference.predict_electrodes(
                 electrode_segments, electrode_rate, starts
             )
+            if ENABLE_SEIZURE_TRANSFORMER_EXPLANATIONS:
+                try:
+                    st_attribution_by_window = build_seizure_transformer_explanations(
+                        service=inference,
+                        segments=electrode_segments,
+                        sample_rate=electrode_rate,
+                        predictions=predictions,
+                        threshold=inference.threshold,
+                        max_events=ST_EXPLAIN_MAX_EVENTS,
+                        time_bins=ST_EXPLAIN_TIME_BINS,
+                        ig_steps=ST_EXPLAIN_IG_STEPS,
+                    )
+                except Exception as exc:  # optional research output must not fail scoring
+                    LOGGER.warning(
+                        "SeizureTransformer attribution skipped (%s).", type(exc).__name__
+                    )
+                    st_attribution_by_window = {}
             del electrode_segments
         else:
             predictions = inference.predict(
@@ -886,6 +909,10 @@ def _process_record(
                 attribution = shap_by_window.get(stored.window_index)
                 if attribution is not None:
                     payload["method"] = "shap-gradient"
+                    payload["research_attribution"] = attribution
+                elif stored.window_index in st_attribution_by_window:
+                    attribution = st_attribution_by_window[stored.window_index]
+                    payload["method"] = attribution["method"]
                     payload["research_attribution"] = attribution
                 db.add(
                     Explanation(
